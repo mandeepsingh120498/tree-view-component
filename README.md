@@ -82,9 +82,3 @@ import { mockTreeData } from "./mockData/mockTreedata";
 
 <TreeView data={mockTreeData} />
 ```
-
-## Notes (Interview Context)
-
-- Drag-and-drop is implemented with native browser DnD APIs (`draggable`, `dataTransfer`), no external DnD library.
-- Tree operations are immutable and recursion-based to keep updates predictable and React-friendly.
-- Lazy loading is simulated in `treeApi.ts` and can be replaced with real backend calls without changing component contracts.
