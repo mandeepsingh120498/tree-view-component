@@ -1,7 +1,8 @@
 import React, { useCallback, useMemo, useState } from "react";
+import { useDraggable, useDroppable } from "@dnd-kit/core";
+import { CSS } from "@dnd-kit/utilities";
 import { FiChevronDown, FiChevronRight } from "react-icons/fi";
 
-import TreeDropZone from "./TreeDropZone";
 import TreeNodeCard from "./TreeNodeCard";
 import type { TreeDropPosition, TreeNode } from "./types";
 
@@ -12,11 +13,6 @@ interface Props {
   onAdd: (parentId: string, label: string) => void;
   onDelete: (nodeId: string) => void;
   onRename: (nodeId: string, label: string) => void;
-  onMove: (
-    activeId: string,
-    overId: string,
-    position: TreeDropPosition
-  ) => void;
 }
 
 const getLayerLabel = (depth: number): string => {
@@ -31,7 +27,23 @@ const getLayerLabel = (depth: number): string => {
   return result;
 };
 
-const DND_MIME_TYPE = "application/x-tree-node-id";
+interface DropZoneProps {
+  nodeId: string;
+  position: TreeDropPosition;
+}
+
+const DropZone: React.FC<DropZoneProps> = ({ nodeId, position }) => {
+  const { isOver, setNodeRef } = useDroppable({
+    id: `drop:${nodeId}:${position}`,
+    data: {
+      type: "tree-drop-zone",
+      nodeId,
+      position,
+    },
+  });
+
+  return <div ref={setNodeRef} className={`drop-zone ${isOver ? "active" : ""}`} />;
+};
 
 const TreeItem: React.FC<Props> = ({
   node,
@@ -40,13 +52,48 @@ const TreeItem: React.FC<Props> = ({
   onAdd,
   onDelete,
   onRename,
-  onMove,
 }) => {
-  // UI state for inline rename and drop previews
+  // UI state for inline rename
   const [isEditing, setIsEditing] = useState(false);
   const [inputValue, setInputValue] = useState(node.label);
-  const [dropPosition, setDropPosition] = useState<TreeDropPosition | null>(
-    null
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef: setDragRef,
+    transform,
+    isDragging,
+  } = useDraggable({
+    id: `drag:${node.id}`,
+    data: {
+      type: "tree-node",
+      nodeId: node.id,
+    },
+  });
+
+  const { isOver: isOverInside, setNodeRef: setDropRef } = useDroppable({
+    id: `drop:${node.id}:inside`,
+    data: {
+      type: "tree-drop-zone",
+      nodeId: node.id,
+      position: "inside" satisfies TreeDropPosition,
+    },
+  });
+
+  const setRowRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      setDragRef(element);
+      setDropRef(element);
+    },
+    [setDragRef, setDropRef]
+  );
+
+  const rowStyle = useMemo<React.CSSProperties>(
+    () => ({
+      transform: CSS.Transform.toString(transform),
+      opacity: isDragging ? 0.45 : 1,
+    }),
+    [isDragging, transform]
   );
 
   const canExpand = useMemo(
@@ -96,64 +143,16 @@ const TreeItem: React.FC<Props> = ({
     setIsEditing(false);
   }, [inputValue, node.id, node.label, onRename]);
 
-  // DnD helpers: transfer dragged node id and call tree move action on drop
-  const readDragNodeId = (event: React.DragEvent): string =>
-    event.dataTransfer.getData(DND_MIME_TYPE);
-
-  const handleDragStart = useCallback(
-    (event: React.DragEvent<HTMLDivElement>) => {
-      event.dataTransfer.setData(DND_MIME_TYPE, node.id);
-      event.dataTransfer.effectAllowed = "move";
-    },
-    [node.id]
-  );
-
-  const handleDragOver = useCallback(
-    (event: React.DragEvent, position: TreeDropPosition) => {
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "move";
-      setDropPosition(position);
-    },
-    []
-  );
-
-  const handleDragLeave = useCallback(() => {
-    setDropPosition(null);
-  }, []);
-
-  const handleDrop = useCallback(
-    (event: React.DragEvent, position: TreeDropPosition) => {
-      event.preventDefault();
-      const activeId = readDragNodeId(event);
-
-      setDropPosition(null);
-
-      if (!activeId || activeId === node.id) {
-        return;
-      }
-
-      onMove(activeId, node.id, position);
-    },
-    [node.id, onMove]
-  );
-
   return (
     <div className="tree-item-wrapper">
-      <TreeDropZone
-        position="before"
-        isActive={dropPosition === "before"}
-        onDragOver={handleDragOver}
-        onDrop={handleDrop}
-        onDragLeave={handleDragLeave}
-      />
+      <DropZone nodeId={node.id} position="before" />
 
       <div
-        className={`tree-node-row ${dropPosition === "inside" ? "drop-inside" : ""}`}
-        draggable
-        onDragStart={handleDragStart}
-        onDragOver={(event) => handleDragOver(event, "inside")}
-        onDrop={(event) => handleDrop(event, "inside")}
-        onDragLeave={handleDragLeave}
+        ref={setRowRef}
+        className={`tree-node-row ${isOverInside ? "drop-inside" : ""}`}
+        style={rowStyle}
+        {...listeners}
+        {...attributes}
       >
         <button
           type="button"
@@ -188,13 +187,7 @@ const TreeItem: React.FC<Props> = ({
         />
       </div>
 
-      <TreeDropZone
-        position="after"
-        isActive={dropPosition === "after"}
-        onDragOver={handleDragOver}
-        onDrop={handleDrop}
-        onDragLeave={handleDragLeave}
-      />
+      <DropZone nodeId={node.id} position="after" />
 
       {/* Recursive render for expanded children */}
       {node.isExpanded && node.children?.length ? (
@@ -208,7 +201,6 @@ const TreeItem: React.FC<Props> = ({
               onAdd={onAdd}
               onDelete={onDelete}
               onRename={onRename}
-              onMove={onMove}
             />
           ))}
         </div>
